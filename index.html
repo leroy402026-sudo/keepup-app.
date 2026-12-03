@@ -1,0 +1,214 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#172c45">
+<title>KeepUp - Life Management</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fa;color:#172c45;font-family:Arial,sans-serif}
+header{background:#172c45;color:white;padding:23px 20px 28px;border-radius:0 0 24px 24px}
+.brand{font-size:25px;font-weight:800;letter-spacing:-1px}
+.tagline{font-size:12px;color:#cbd5e1;margin-top:5px}
+.greeting{margin-top:27px;font-size:23px;font-weight:bold}
+header p{font-size:13px;color:#cbd5e1}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:22px}
+.stat{background:#29435f;padding:16px;border-radius:13px}
+.stat strong{display:block;font-size:27px}
+.stat span{font-size:12px;color:#cbd5e1}
+main{padding:20px;max-width:650px;margin:auto;padding-bottom:100px}
+.section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
+h2{font-size:18px;margin:0}
+button{border:0;border-radius:10px;padding:12px 15px;font-weight:bold;cursor:pointer}
+.add{background:#1677e8;color:white}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:22px 0}
+.tabs button{background:white;color:#526176;padding:12px 3px;font-size:11px}
+.tabs button.active{background:#dceaff;color:#1264bd}
+.card{background:white;border-radius:14px;padding:15px;margin-bottom:11px;display:flex;align-items:center;gap:12px;box-shadow:0 2px 9px #172c450a}
+.symbol{width:43px;height:43px;background:#edf3fb;border-radius:12px;display:grid;place-items:center;font-size:21px}
+.details{flex:1;min-width:0}
+.details strong{font-size:14px}
+.details small{display:block;color:#8290a1;margin-top:5px;font-size:12px}
+.due{font-size:11px;color:#64748b;text-align:right}
+.empty{text-align:center;padding:35px 15px;background:white;border-radius:14px;color:#8290a1;font-size:13px}
+form{display:grid;gap:12px}
+dialog{border:0;border-radius:18px;width:calc(100% - 32px);max-width:430px;padding:23px;box-shadow:0 10px 50px #0004}
+dialog::backdrop{background:#172c4580}
+label{font-size:12px;font-weight:bold}
+input,select{width:100%;padding:13px;border:1px solid #dce2eb;border-radius:9px;font-size:15px;background:white}
+.form-actions{display:flex;gap:10px}
+.form-actions button{flex:1}
+.cancel{background:#edf1f6;color:#526176}
+nav{position:fixed;bottom:0;left:0;right:0;background:white;display:flex;justify-content:space-around;padding:12px 4px calc(12px + env(safe-area-inset-bottom));box-shadow:0 -3px 15px #0000000b}
+nav button{background:white;color:#718096;font-size:11px;padding:7px}
+nav button.active{color:#1677e8}
+nav span{display:block;font-size:20px;margin-bottom:4px}
+.note{font-size:11px;color:#8290a1;text-align:center;margin-top:20px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">KeepUp.</div>
+  <div class="tagline">YOUR LIFE. ORGANIZED.</div>
+  <div class="greeting">Stay ahead of life.</div>
+  <p>Everything important, all in one place.</p>
+  <div class="stats">
+    <div class="stat"><strong id="total">0</strong><span>Active reminders</span></div>
+    <div class="stat"><strong id="upcoming">0</strong><span>Due in 7 days</span></div>
+  </div>
+</header>
+<main>
+  <div class="section-head">
+    <h2 id="heading">Your reminders</h2>
+    <button class="add" onclick="openForm()">+ Add</button>
+  </div>
+  <div class="tabs">
+    <button class="active" onclick="filter('All',this)">All</button>
+    <button onclick="filter('Bills',this)">Bills</button>
+    <button onclick="filter('Vehicles',this)">Vehicles</button>
+    <button onclick="filter('Home',this)">Home</button>
+  </div>
+  <div id="list"></div>
+  <p class="note">KeepUp • Your life, organized.</p>
+</main>
+<nav>
+  <button class="active" onclick="showSection('Dashboard',this)"><span>⌂</span>Home</button>
+  <button onclick="showSection('Bills',this)"><span>▤</span>Bills</button>
+  <button onclick="showSection('Vehicles',this)"><span>🚗</span>Vehicles</button>
+  <button onclick="showSection('Home & Vault',this)"><span>⌂</span>Home & Vault</button>
+</nav>
+
+<dialog id="modal">
+  <h2>Add a reminder</h2>
+  <p style="font-size:12px;color:#8290a1">Keep track of something important.</p>
+  <form id="reminderForm">
+    <label>Reminder name</label>
+    <input id="name" placeholder="Example: Pay electric bill" required maxlength="80">
+    <label>Category</label>
+    <select id="category">
+      <option>Bills</option>
+      <option>Vehicles</option>
+      <option>Home</option>
+      <option>Warranties</option>
+      <option>Other</option>
+    </select>
+    <label>Due date</label>
+    <input id="date" type="date" required>
+    <label>Notes (optional)</label>
+    <input id="notes" placeholder="Add details">
+    <div class="form-actions">
+      <button type="button" class="cancel" onclick="modal.close()">Cancel</button>
+      <button class="add" type="submit">Save reminder</button>
+    </div>
+  </form>
+</dialog>
+<script>
+const KEY="keepup_reminders_v1";
+let reminders=[];
+let currentFilter="All";
+
+try {
+  reminders=JSON.parse(localStorage.getItem(KEY)||"[]");
+  if(!Array.isArray(reminders)) reminders=[];
+} catch(e) { reminders=[]; }
+
+function save(){
+  localStorage.setItem(KEY,JSON.stringify(reminders));
+  render();
+}
+function openForm(){
+  document.getElementById("reminderForm").reset();
+  const d=new Date();
+  d.setMinutes(d.getMinutes()-d.getTimezoneOffset());
+  document.getElementById("date").value=d.toISOString().slice(0,10);
+  modal.showModal();
+}
+function filter(category,button){
+  currentFilter=category;
+  document.querySelectorAll(".tabs button").forEach(b=>b.classList.remove("active"));
+  button.classList.add("active");
+  render();
+}
+function showSection(section,button){
+  document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+  button.classList.add("active");
+  const category=section==="Dashboard"?"All":
+    section==="Home & Vault"?"Home":section;
+  currentFilter=category;
+  document.querySelectorAll(".tabs button").forEach(b=>{
+    b.classList.toggle("active",b.textContent===category);
+  });
+  document.getElementById("heading").textContent=section;
+  render();
+}
+function render(){
+  const now=new Date();
+  now.setHours(0,0,0,0);
+  const week=new Date(now);
+  week.setDate(week.getDate()+7);
+  const active=reminders.filter(r=>!r.done);
+  document.getElementById("total").textContent=active.length;
+  document.getElementById("upcoming").textContent=active.filter(r=>{
+    const d=new Date(r.date+"T00:00:00");
+    return d>=now&&d<=week;
+  }).length;
+  const shown=reminders.filter(r=>
+    currentFilter==="All"||
+    r.category===currentFilter
+  ).sort((a,b)=>a.date.localeCompare(b.date));
+  const icons={Bills:"▤",Vehicles:"🚗",Home:"⌂",Warranties:"◈",Other:"✦"};
+  const list=document.getElementById("list");
+  if(!shown.length){
+    list.innerHTML='<div class="empty"><div style="font-size:30px;margin-bottom:10px">✦</div><strong>Nothing here yet</strong><p>Add your first reminder to get started.</p></div>';
+    return;
+  }
+  list.innerHTML=shown.map(r=>{
+    const due=new Date(r.date+"T00:00:00");
+    const label=due.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
+    return `<div class="card">
+      <div class="symbol">${icons[r.category]||"✦"}</div>
+      <div class="details">
+        <strong style="${r.done?'text-decoration:line-through;color:#94a3b8':''}">${escapeHTML(r.name)}</strong>
+        <small>${escapeHTML(r.category)}${r.notes?" • "+escapeHTML(r.notes):""}</small>
+      </div>
+      <div class="due">${label}<br>
+      <button onclick="toggleDone('${r.id}')" style="padding:5px;color:#1677e8;background:#edf3fb;font-size:10px;margin-top:5px">${r.done?"Undo":"Done"}</button>
+      <button onclick="removeReminder('${r.id}')" style="padding:5px;color:#c24141;background:#fff1f1;font-size:10px;margin-top:5px">Delete</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+function escapeHTML(value){
+  return String(value).replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[c]);
+}
+document.getElementById("reminderForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  reminders.push({
+    id:Date.now().toString(),
+    name:document.getElementById("name").value.trim(),
+    category:document.getElementById("category").value,
+    date:document.getElementById("date").value,
+    notes:document.getElementById("notes").value.trim(),
+    done:false
+  });
+  save();
+  modal.close();
+});
+function toggleDone(id){
+  const r=reminders.find(r=>r.id===id);
+  if(r){r.done=!r.done;save();}
+}
+function removeReminder(id){
+  if(confirm("Delete this reminder?")){
+    reminders=reminders.filter(r=>r.id!==id);
+    save();
+  }
+}
+render();
+</script>
+</body>
+</html>
