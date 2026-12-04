@@ -229,26 +229,58 @@ function nextDate(dateString,repeat){
   }
   return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
 }
+function makeReminderId(){
+  return (window.crypto&&crypto.randomUUID)
+    ? crypto.randomUUID()
+    : Date.now().toString()+Math.random().toString(36).slice(2,10);
+}
 function toggleDone(id){
   const r=reminders.find(item=>item.id===id);
   if(!r) return;
+
   if(!r.done){
     r.done=true;
-    if(r.repeat&&r.repeat!=="none"&&!r.nextId){
-      const next={
-        id:Date.now().toString()+Math.random().toString(36).slice(2,7),
-        name:r.name,category:r.category,date:nextDate(r.date,r.repeat),
-        notes:r.notes,repeat:r.repeat,done:false
-      };
+    if(r.repeat&&r.repeat!=="none"){
+      const expectedDate=nextDate(r.date,r.repeat);
+      let next=r.nextId
+        ? reminders.find(item=>item.id===r.nextId)
+        : null;
+
+      // Keep an existing next occurrence, including one already completed.
+      // This prevents re-completing an older reminder from making duplicates.
+      if(!next){
+        next=reminders.find(item=>
+          item.parentId===r.id ||
+          (item.seriesId===(r.seriesId||r.id) && item.date===expectedDate)
+        );
+      }
+
+      if(!next){
+        next={
+          id:makeReminderId(),
+          name:r.name,
+          category:r.category,
+          date:expectedDate,
+          notes:r.notes,
+          repeat:r.repeat,
+          done:false,
+          parentId:r.id,
+          seriesId:r.seriesId||r.id
+        };
+        reminders.push(next);
+      }
       r.nextId=next.id;
-      reminders.push(next);
     }
   } else {
     r.done=false;
     if(r.nextId){
       const next=reminders.find(item=>item.id===r.nextId);
-      if(next&&!next.done) reminders=reminders.filter(item=>item.id!==r.nextId);
-      r.nextId=null;
+      // Undo only removes a future occurrence that has not been completed.
+      // Keep completed history and its link to avoid creating a duplicate later.
+      if(next&&!next.done){
+        reminders=reminders.filter(item=>item.id!==next.id);
+        r.nextId=null;
+      }
     }
   }
   save();
