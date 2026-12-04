@@ -64,6 +64,10 @@ nav span{display:block;font-size:20px;margin-bottom:4px}
     <h2 id="heading">Your reminders</h2>
     <button class="add" onclick="openForm()">+ Add</button>
   </div>
+  <div style="margin:0 0 14px;padding:12px;background:white;border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:10px">
+    <div><strong style="font-size:13px">Reminders alert</strong><div id="notificationStatus" style="font-size:11px;color:#8290a1;margin-top:4px">Get an alert on the day a reminder is due.</div></div>
+    <button id="notificationButton" class="add" type="button" onclick="enableNotifications()" style="font-size:11px;padding:10px">Enable alerts</button>
+  </div>
   <div class="tabs">
     <button class="active" onclick="filter('All',this)">All</button>
     <button onclick="filter('Bills',this)">Bills</button>
@@ -124,9 +128,57 @@ try {
   if(!Array.isArray(reminders)) reminders=[];
 } catch(e) { reminders=[]; }
 
+const NOTIFIED_KEY="keepup_notified_v1";
 function save(){
   localStorage.setItem(KEY,JSON.stringify(reminders));
   render();
+  checkDueNotifications();
+}
+function updateNotificationStatus(){
+  const status=document.getElementById("notificationStatus");
+  const button=document.getElementById("notificationButton");
+  if(!("Notification" in window)){
+    status.textContent="This browser does not support notifications.";
+    button.disabled=true;
+    button.textContent="Unavailable";
+  } else if(Notification.permission==="granted"){
+    status.textContent="Alerts are enabled for reminders due today while KeepUp is open.";
+    button.textContent="Alerts on";
+  } else if(Notification.permission==="denied"){
+    status.textContent="Notifications are blocked. Allow them in your browser site settings.";
+    button.textContent="Blocked";
+  } else {
+    status.textContent="Get an alert on the day a reminder is due.";
+    button.textContent="Enable alerts";
+  }
+}
+async function enableNotifications(){
+  if(!("Notification" in window)){
+    updateNotificationStatus();
+    return;
+  }
+  try{
+    const permission=await Notification.requestPermission();
+    updateNotificationStatus();
+    if(permission==="granted") checkDueNotifications();
+  }catch(error){
+    document.getElementById("notificationStatus").textContent="Could not enable alerts in this browser.";
+  }
+}
+function checkDueNotifications(){
+  if(!("Notification" in window)||Notification.permission!=="granted") return;
+  const today=new Date();
+  const todayKey=[today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
+  let notified={};
+  try{notified=JSON.parse(localStorage.getItem(NOTIFIED_KEY)||"{}")||{};}catch(error){notified={};}
+  reminders.filter(r=>!r.done&&r.date===todayKey&&!notified[r.id+"_"+todayKey]).forEach(r=>{
+    try{
+      const alert=new Notification("KeepUp reminder due today",{body:r.name+" is due today."});
+      alert.onclick=()=>{window.focus();alert.close();};
+      notified[r.id+"_"+todayKey]=true;
+    }catch(error){}
+  });
+  localStorage.setItem(NOTIFIED_KEY,JSON.stringify(notified));
 }
 function openForm(){
   document.getElementById("reminderForm").reset();
@@ -291,6 +343,9 @@ function removeReminder(id){
     save();
   }
 }
+updateNotificationStatus();
+checkDueNotifications();
+setInterval(checkDueNotifications,60000);
 render();
 </script>
 </body>
