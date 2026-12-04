@@ -67,6 +67,7 @@ nav span{display:block;font-size:20px;margin-bottom:4px}
   <div style="margin:0 0 14px;padding:12px;background:white;border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:10px">
     <div><strong style="font-size:13px">Reminders alert</strong><div id="notificationStatus" style="font-size:11px;color:#8290a1;margin-top:4px">Get an alert on the day a reminder is due.</div></div>
     <button id="notificationButton" class="add" type="button" onclick="enableNotifications()" style="font-size:11px;padding:10px">Enable alerts</button>
+    <button id="copyPushTokenButton" type="button" onclick="copyPushToken()" style="display:none;font-size:11px;padding:10px;background:#edf3fb;color:#1264bd">Copy device token</button>
   </div>
   <div class="tabs">
     <button class="active" onclick="filter('All',this)">All</button>
@@ -185,7 +186,8 @@ async function enableNotifications(){
     });
     if(!token) throw new Error("Firebase did not return a registration token.");
     localStorage.setItem("keepup_fcm_token",token);
-    document.getElementById("notificationStatus").textContent="Push is registered on this device. Next, we'll test delivery.";
+    document.getElementById("copyPushTokenButton").style.display="inline-block";
+    document.getElementById("notificationStatus").textContent="Push is registered on this device. Copy the device token to send a Firebase test message.";
     document.getElementById("notificationButton").textContent="Push registered";
     checkDueNotifications();
   }catch(error){
@@ -200,6 +202,19 @@ keepUpMessaging.onMessage(payload=>{
     new Notification(title,{body});
   }
 });
+async function copyPushToken(){
+  const token=localStorage.getItem("keepup_fcm_token");
+  if(!token){
+    document.getElementById("notificationStatus").textContent="No push token found. Tap Set up push first.";
+    return;
+  }
+  try{
+    await navigator.clipboard.writeText(token);
+    document.getElementById("notificationStatus").textContent="Device token copied. Paste it into Firebase's test message field.";
+  }catch(error){
+    window.prompt("Copy this device token:",token);
+  }
+}
 function checkDueNotifications(){
   if(!("Notification" in window)||Notification.permission!=="granted") return;
   const today=new Date();
