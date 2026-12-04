@@ -118,7 +118,21 @@ nav span{display:block;font-size:20px;margin-bottom:4px}
     </div>
   </form>
 </dialog>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-messaging-compat.js"></script>
 <script>
+const firebaseConfig = {
+  apiKey: "AIzaSyCEzoiXt2B4Ss0iUNciWjTNuZvHynzNrwg",
+  authDomain: "keepup-b6c2d.firebaseapp.com",
+  projectId: "keepup-b6c2d",
+  storageBucket: "keepup-b6c2d.firebasestorage.app",
+  messagingSenderId: "216121795279",
+  appId: "1:216121795279:web:91d131ef274d5188c84dba",
+  measurementId: "G-17M2XKHMHS"
+};
+const KEEPUP_VAPID_KEY = "BD275-QB7vempA2Kw8IfIxYXU3mnGOZfShqxaBrMT-Dan7ZkZVnILKVHQEQMdI18N5OKnlnXtUmN27BplTM4O0Q";
+firebase.initializeApp(firebaseConfig);
+const keepUpMessaging = firebase.messaging();
 const KEY="keepup_reminders_v1";
 let reminders=[];
 let currentFilter="All";
@@ -153,18 +167,39 @@ function updateNotificationStatus(){
   }
 }
 async function enableNotifications(){
-  if(!("Notification" in window)){
-    updateNotificationStatus();
+  if(!("Notification" in window) || !("serviceWorker" in navigator)){
+    document.getElementById("notificationStatus").textContent="This browser does not support web push notifications.";
     return;
   }
   try{
     const permission=await Notification.requestPermission();
-    updateNotificationStatus();
-    if(permission==="granted") checkDueNotifications();
+    if(permission!=="granted"){
+      updateNotificationStatus();
+      return;
+    }
+    document.getElementById("notificationStatus").textContent="Setting up push notifications...";
+    const registration=await navigator.serviceWorker.register("./firebase-messaging-sw.js");
+    const token=await keepUpMessaging.getToken({
+      vapidKey:KEEPUP_VAPID_KEY,
+      serviceWorkerRegistration:registration
+    });
+    if(!token) throw new Error("Firebase did not return a registration token.");
+    localStorage.setItem("keepup_fcm_token",token);
+    document.getElementById("notificationStatus").textContent="Push is registered on this device. Next, we'll test delivery.";
+    document.getElementById("notificationButton").textContent="Push registered";
+    checkDueNotifications();
   }catch(error){
-    document.getElementById("notificationStatus").textContent="Could not enable alerts in this browser.";
+    console.error("KeepUp push setup failed:",error);
+    document.getElementById("notificationStatus").textContent="Push setup failed. Check the Firebase settings and try again.";
   }
 }
+keepUpMessaging.onMessage(payload=>{
+  const title=payload.notification?.title||"KeepUp reminder";
+  const body=payload.notification?.body||"You have a reminder.";
+  if(Notification.permission==="granted"){
+    new Notification(title,{body});
+  }
+});
 function checkDueNotifications(){
   if(!("Notification" in window)||Notification.permission!=="granted") return;
   const today=new Date();
