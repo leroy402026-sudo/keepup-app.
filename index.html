@@ -156,8 +156,8 @@ function updateNotificationStatus(){
     button.disabled=true;
     button.textContent="Unavailable";
   } else if(Notification.permission==="granted"){
-    status.textContent="Alerts are enabled for reminders due today while KeepUp is open.";
-    button.textContent="Alerts on";
+    status.textContent="Browser alerts are on. Tap below to register background push notifications.";
+    button.textContent="Set up push";
   } else if(Notification.permission==="denied"){
     status.textContent="Notifications are blocked. Allow them in your browser site settings.";
     button.textContent="Blocked";
