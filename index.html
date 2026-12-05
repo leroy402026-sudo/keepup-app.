@@ -580,13 +580,26 @@ function toggleDone(id){
   }
   save();
 }
-function removeReminder(id){
-  if(confirm("Delete this reminder?")){
-    const item=reminders.find(r=>String(r.id)===String(id));
-    if(item)item.deletedAt=new Date().toISOString();
-    reminders=reminders.filter(r=>String(r.id)!==String(id));
-    save();
+async function removeReminder(id){
+  if(!confirm("Delete this reminder?"))return;
+  const item=reminders.find(r=>String(r.id)===String(id));
+  if(!item)return;
+  if(keepUpUser){
+    setCloudSyncStatus("Deleting reminder from your account...");
+    const {error}=await keepUpSupabase
+      .from("keepup_reminders")
+      .update({deleted_at:new Date().toISOString()})
+      .eq("user_id",keepUpUser.id)
+      .eq("local_id",String(id));
+    if(error){
+      setCloudSyncStatus("Delete failed: "+error.message);
+      return;
+    }
   }
+  reminders=reminders.filter(r=>String(r.id)!==String(id));
+  localStorage.setItem(KEY,JSON.stringify(reminders));
+  render();
+  if(keepUpUser)setCloudSyncStatus("Reminder deleted from your account.");
 }
 updateNotificationStatus();
 checkDueNotifications();
