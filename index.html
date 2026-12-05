@@ -81,6 +81,7 @@ nav span{display:block;font-size:20px;margin-bottom:4px}
       <button class="auth-secondary" type="button" onclick="signOutKeepUp()">Sign out</button>
     </div>
     <div id="authStatus" class="auth-status">Not signed in.</div>
+    <div id="cloudSyncStatus" class="auth-status">Cloud sync is not connected yet.</div>
   </section>
   <div class="section-head">
     <h2 id="heading">Your reminders</h2>
@@ -198,12 +199,12 @@ function setAuthStatus(message){
 }
 keepUpSupabase.auth.onAuthStateChange((_event,session)=>{
   keepUpUser=session?.user||null;
-  if(keepUpUser)setAuthStatus("Signed in as "+keepUpUser.email+". Cloud sync is the next step.");
-  else setAuthStatus("Not signed in.");
+  if(keepUpUser){setAuthStatus("Signed in as "+keepUpUser.email+".");syncKeepUpCloud();}
+  else {setAuthStatus("Not signed in.");setCloudSyncStatus("Cloud sync is not connected.");}
 });
 keepUpSupabase.auth.getSession().then(({data})=>{
   keepUpUser=data.session?.user||null;
-  if(keepUpUser)setAuthStatus("Signed in as "+keepUpUser.email+". Cloud sync is the next step.");
+  if(keepUpUser){setAuthStatus("Signed in as "+keepUpUser.email+".");syncKeepUpCloud();}
 });
 const KEY="keepup_reminders_v1";
 let reminders=[];
@@ -214,11 +215,89 @@ try {
   if(!Array.isArray(reminders)) reminders=[];
 } catch(e) { reminders=[]; }
 
+let keepUpSyncing=false;
+let keepUpSyncAgain=false;
+function setCloudSyncStatus(message){
+  const el=document.getElementById("cloudSyncStatus");
+  if(el)el.textContent=message;
+}
+function toCloudReminder(r,userId){
+  return {
+    user_id:userId,
+    local_id:String(r.id),
+    title:r.name||"",
+    category:r.category||"Other",
+    due_date:r.date,
+    notes:r.notes||"",
+    recurrence:r.repeat||"none",
+    completed:!!r.done,
+    parent_local_id:r.parentId?String(r.parentId):null,
+    series_local_id:r.seriesId?String(r.seriesId):null,
+    next_local_id:r.nextId?String(r.nextId):null
+  };
+}
+function fromCloudReminder(r){
+  return {
+    id:String(r.local_id),
+    name:r.title||"",
+    category:r.category||"Other",
+    date:r.due_date,
+    notes:r.notes||"",
+    repeat:r.recurrence||"none",
+    done:!!r.completed,
+    ...(r.parent_local_id?{parentId:String(r.parent_local_id)}:{}),
+    ...(r.series_local_id?{seriesId:String(r.series_local_id)}:{}),
+    ...(r.next_local_id?{nextId:String(r.next_local_id)}:{})
+  };
+}
+async function syncKeepUpCloud(){
+  if(!keepUpUser)return;
+  if(keepUpSyncing){keepUpSyncAgain=true;return;}
+  keepUpSyncing=true;
+  setCloudSyncStatus("Syncing reminders with your account...");
+  try{
+    const userId=keepUpUser.id;
+    const {data:cloudRows,error:loadError}=await keepUpSupabase
+      .from("keepup_reminders")
+      .select("local_id,title,category,due_date,notes,recurrence,completed,parent_local_id,series_local_id,next_local_id")
+      .eq("user_id",userId);
+    if(loadError)throw loadError;
+    const mergedById=new Map();
+    (cloudRows||[]).forEach(row=>{
+      if(row.local_id!==null)mergedById.set(String(row.local_id),fromCloudReminder(row));
+    });
+    // Existing device data wins for matching IDs; cloud-only reminders are retained.
+    reminders.forEach(row=>mergedById.set(String(row.id),row));
+    const merged=Array.from(mergedById.values());
+    const payload=merged.map(row=>toCloudReminder(row,userId));
+    if(payload.length){
+      const {error:saveError}=await keepUpSupabase
+        .from("keepup_reminders")
+        .upsert(payload,{onConflict:"user_id,local_id"});
+      if(saveError)throw saveError;
+    }
+    reminders=merged;
+    localStorage.setItem(KEY,JSON.stringify(reminders));
+    render();
+    checkDueNotifications();
+    setCloudSyncStatus("Cloud sync complete • "+reminders.length+" reminders saved.");
+  }catch(error){
+    console.error("KeepUp cloud sync failed:",error);
+    setCloudSyncStatus("Cloud sync failed: "+(error.message||"Check your connection and database settings."));
+  }finally{
+    keepUpSyncing=false;
+    if(keepUpSyncAgain){
+      keepUpSyncAgain=false;
+      syncKeepUpCloud();
+    }
+  }
+}
 const NOTIFIED_KEY="keepup_notified_v1";
 function save(){
   localStorage.setItem(KEY,JSON.stringify(reminders));
   render();
   checkDueNotifications();
+  if(keepUpUser) syncKeepUpCloud();
 }
 function updateNotificationStatus(){
   const status=document.getElementById("notificationStatus");
