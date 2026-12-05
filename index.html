@@ -233,7 +233,8 @@ function toCloudReminder(r,userId){
     completed:!!r.done,
     parent_local_id:r.parentId?String(r.parentId):null,
     series_local_id:r.seriesId?String(r.seriesId):null,
-    next_local_id:r.nextId?String(r.nextId):null
+    next_local_id:r.nextId?String(r.nextId):null,
+    deleted_at:r.deletedAt||null
   };
 }
 function fromCloudReminder(r){
@@ -247,7 +248,8 @@ function fromCloudReminder(r){
     done:!!r.completed,
     ...(r.parent_local_id?{parentId:String(r.parent_local_id)}:{}),
     ...(r.series_local_id?{seriesId:String(r.series_local_id)}:{}),
-    ...(r.next_local_id?{nextId:String(r.next_local_id)}:{})
+    ...(r.next_local_id?{nextId:String(r.next_local_id)}:{}),
+    ...(r.deleted_at?{deletedAt:r.deleted_at}:{})
   };
 }
 async function syncKeepUpCloud(){
@@ -259,15 +261,20 @@ async function syncKeepUpCloud(){
     const userId=keepUpUser.id;
     const {data:cloudRows,error:loadError}=await keepUpSupabase
       .from("keepup_reminders")
-      .select("local_id,title,category,due_date,notes,recurrence,completed,parent_local_id,series_local_id,next_local_id")
+      .select("local_id,title,category,due_date,notes,recurrence,completed,parent_local_id,series_local_id,next_local_id,deleted_at")
       .eq("user_id",userId);
     if(loadError)throw loadError;
     const mergedById=new Map();
+    const deletedIds=new Set();
     (cloudRows||[]).forEach(row=>{
-      if(row.local_id!==null)mergedById.set(String(row.local_id),fromCloudReminder(row));
+      if(row.local_id===null)return;
+      const id=String(row.local_id);
+      if(row.deleted_at){deletedIds.add(id);return;}
+      mergedById.set(id,fromCloudReminder(row));
     });
-    // Existing device data wins for matching IDs; cloud-only reminders are retained.
-    reminders.forEach(row=>mergedById.set(String(row.id),row));
+    // A cloud deletion marker always wins over an older offline device copy.
+    reminders.filter(row=>!deletedIds.has(String(row.id))&&!row.deletedAt)
+      .forEach(row=>mergedById.set(String(row.id),row));
     const merged=Array.from(mergedById.values());
     const payload=merged.map(row=>toCloudReminder(row,userId));
     if(payload.length){
@@ -281,6 +288,7 @@ async function syncKeepUpCloud(){
     render();
     checkDueNotifications();
     setCloudSyncStatus("Cloud sync complete • "+reminders.length+" reminders saved.");
+    subscribeKeepUpRealtime();
   }catch(error){
     console.error("KeepUp cloud sync failed:",error);
     setCloudSyncStatus("Cloud sync failed: "+(error.message||"Check your connection and database settings."));
@@ -291,6 +299,41 @@ async function syncKeepUpCloud(){
       syncKeepUpCloud();
     }
   }
+}
+let keepUpRealtimeChannel=null;
+function subscribeKeepUpRealtime(){
+  if(!keepUpUser)return;
+  if(keepUpRealtimeChannel){
+    keepUpSupabase.removeChannel(keepUpRealtimeChannel);
+    keepUpRealtimeChannel=null;
+  }
+  keepUpRealtimeChannel=keepUpSupabase.channel("keepup-reminders-"+keepUpUser.id)
+    .on("postgres_changes",{
+      event:"*",
+      schema:"public",
+      table:"keepup_reminders",
+      filter:"user_id=eq."+keepUpUser.id
+    },payload=>{
+      const row=payload.new&&payload.new.local_id?payload.new:payload.old;
+      if(!row||row.local_id===undefined||row.local_id===null)return;
+      const id=String(row.local_id);
+      if(payload.eventType==="DELETE"||row.deleted_at){
+        reminders=reminders.filter(item=>String(item.id)!==id);
+      }else{
+        const incoming=fromCloudReminder(row);
+        const index=reminders.findIndex(item=>String(item.id)===id);
+        if(index>=0)reminders[index]=incoming;
+        else reminders.push(incoming);
+      }
+      localStorage.setItem(KEY,JSON.stringify(reminders));
+      render();
+      checkDueNotifications();
+      setCloudSyncStatus("Live updates on • "+reminders.length+" reminders.");
+    })
+    .subscribe(status=>{
+      if(status==="SUBSCRIBED")setCloudSyncStatus("Live updates on • "+reminders.length+" reminders.");
+      else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT")setCloudSyncStatus("Live updates disconnected. Refresh to reconnect.");
+    });
 }
 const NOTIFIED_KEY="keepup_notified_v1";
 function save(){
@@ -539,7 +582,9 @@ function toggleDone(id){
 }
 function removeReminder(id){
   if(confirm("Delete this reminder?")){
-    reminders=reminders.filter(r=>r.id!==id);
+    const item=reminders.find(r=>String(r.id)===String(id));
+    if(item)item.deletedAt=new Date().toISOString();
+    reminders=reminders.filter(r=>String(r.id)!==String(id));
     save();
   }
 }
